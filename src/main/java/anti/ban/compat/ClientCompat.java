@@ -5,11 +5,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.ContainerInput;
 
-/**
- * Small version-specific bridge for client APIs that were renamed between
- * Minecraft versions. Each version sub-project supplies its own copy of this
- * class; the shared mixins only call these helpers.
- */
 public final class ClientCompat {
     private ClientCompat() {
     }
