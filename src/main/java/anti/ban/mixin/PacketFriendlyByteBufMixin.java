@@ -29,6 +29,9 @@ public abstract class PacketFriendlyByteBufMixin {
 
     @Inject(method = "readNbt()Lnet/minecraft/nbt/CompoundTag;", at = @At("HEAD"), cancellable = true)
     private void onReadNbt(CallbackInfoReturnable<CompoundTag> cir) {
+        if (!Saver.chunkban) {
+            return;
+        }
         Tag result;
         try {
             result = this.readNbt(NbtAccounter.create(2_000_000L));
@@ -41,8 +44,11 @@ public abstract class PacketFriendlyByteBufMixin {
 
     @Inject(method = "readNbt(Lio/netty/buffer/ByteBuf;)Lnet/minecraft/nbt/CompoundTag;", at = @At("HEAD"), cancellable = true)
     private static void safeReadNbt(ByteBuf input, CallbackInfoReturnable<CompoundTag> cir) {
+        if (!Saver.chunkban) {
+            return;
+        }
         try {
-            Tag tag = FriendlyByteBuf.readNbt(input, NbtAccounter.defaultQuota());
+            Tag tag = FriendlyByteBuf.readNbt(input, NbtAccounter.create(2_000_000L));
             cir.setReturnValue(tag == null ? null : tag instanceof CompoundTag c ? c : new CompoundTag());
         } catch (RuntimeException e) {
             ChunkPacketState.markBadBlockEntityData();
@@ -53,6 +59,10 @@ public abstract class PacketFriendlyByteBufMixin {
 
     @Redirect(method = "readLongArray(Lio/netty/buffer/ByteBuf;)[J", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/VarInt;read(Lio/netty/buffer/ByteBuf;)I"))
     private static int handleHugeLongArray(ByteBuf input) {
+        if (!Saver.chunkban) {
+            return VarInt.read(input);
+        }
+
         final int size;
 
         try {

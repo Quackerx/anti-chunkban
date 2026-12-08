@@ -32,6 +32,9 @@ public class ClientboundLevelChunkPacketDataMixin {
 
     @ModifyArg(method = "<clinit>", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/codec/ByteBufCodecs;byteArray(I)Lnet/minecraft/network/codec/StreamCodec;"), index = 0)
     private static int increaseChunkDataLimit(int original) {
+        if (!Saver.chunkban) {
+            return original;
+        }
         return 16 * 1024 * 1024;
     }
 
@@ -46,6 +49,9 @@ public class ClientboundLevelChunkPacketDataMixin {
 
     @Inject(method = "<init>(Ljava/util/Map;[BLjava/util/List;)V", at = @At("RETURN"))
     private void validateChunkBuffer(Map<?, ?> heightmaps, byte[] buffer, List<?> blockEntitiesData, CallbackInfo ci) {
+        if (!Saver.chunkban) {
+            return;
+        }
         if (!trySectionParse()) {
             ChunkPacketState.markBadBlockEntityData();
             ChunkPacketState.markBadLightData();
@@ -55,6 +61,11 @@ public class ClientboundLevelChunkPacketDataMixin {
 
     @Unique
     private boolean trySectionParse() {
+
+        if (!Saver.chunkban) {
+            return false;
+        }
+
         ClientLevel level = Minecraft.getInstance().level;
 
         if (level == null) {

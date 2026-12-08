@@ -43,6 +43,10 @@ public class ClientboundLightUpdatePacketDataMixin {
 
     @Inject(method = "<init>(Ljava/util/BitSet;Ljava/util/BitSet;Ljava/util/BitSet;Ljava/util/BitSet;Ljava/util/List;Ljava/util/List;)V", at = @At("RETURN"))
     private void sanitizeLightData(BitSet skyYMask, BitSet blockYMask, BitSet emptySkyYMask, BitSet emptyBlockYMask, List<byte[]> skyUpdates, List<byte[]> blockUpdates, CallbackInfo ci) {
+        if (!Saver.chunkban) {
+            return;
+        }
+
         if (!ChunkPacketState.consumeBadLightData()) {
             return;
         }

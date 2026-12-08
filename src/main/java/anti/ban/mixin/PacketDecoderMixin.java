@@ -29,6 +29,7 @@ public class PacketDecoderMixin<T extends PacketListener> {
 
         if (packet instanceof ClientboundLevelChunkWithLightPacket && input.readableBytes() > 0) {
             int extra = input.readableBytes();
+            System.out.println("extra: " + extra);
             input.skipBytes(extra);
         }
     }

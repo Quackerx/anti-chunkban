@@ -1,19 +1,29 @@
 package anti.ban.mixin;
 
+import anti.ban.compat.ClientCompat;
+import com.mojang.serialization.DataResult;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.BookEditScreen;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundEditBookPacket;
-import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.zip.Deflater;
 
 import static anti.ban.Saver.dropsEnabled;
 import static anti.ban.Saver.signEnabled;
@@ -22,6 +32,10 @@ import static anti.ban.Saver.signEnabled;
 public class BookEditScreenMixin extends Screen {
 
     // Lets you fill the book, drop it and sign it
+
+    @Shadow
+    @Final
+    private ItemStack book;
 
     protected BookEditScreenMixin(Component title) {
         super(title);
@@ -54,12 +68,19 @@ public class BookEditScreenMixin extends Screen {
             return builder.toString();
         };
 
+        Callable<String> pageGenerator3 = () -> {
+            StringBuilder builder = new StringBuilder();
+            for (int i = 0; i < 1024; i++) {
+                builder.append(charProvider2.call());
+            }
+            return builder.toString();
+        };
+
         List<String> generatedPages = new ArrayList<>();
         for (int i = 0; i < 100; i++) { // 100 Pages
             try {
                 generatedPages.add(pageGenerator.call());
             } catch (Exception e) {
-                e.printStackTrace();
                 generatedPages.add("");
             }
         }
@@ -69,44 +90,83 @@ public class BookEditScreenMixin extends Screen {
             try {
                 generatedPages2.add(pageGenerator2.call());
             } catch (Exception e) {
-                e.printStackTrace();
                 generatedPages2.add("");
+            }
+        }
+
+        List<String> generatedPages3 = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            try {
+                generatedPages3.add(pageGenerator3.call());
+            } catch (Exception e) {
+                generatedPages3.add("");
             }
         }
 
         Button SignButton = Button.builder(Component.nullToEmpty(signEnabled ? "Sign: ON" : "Sign: OFF"), btn -> {
                             signEnabled = !signEnabled;
                             btn.setMessage(Component.nullToEmpty("Sign: " + (signEnabled ? "ON" : "OFF")));
-                        }).pos(xPos, yPos).size(110, 20).build(); // IF you don't know what this is, then I don't know either
-
+                        }).pos(xPos, yPos + 25).size(110, 20).build(); // IF you don't know what this is, then I don't know either
         this.addRenderableWidget(SignButton); // Adds the button
 
         Button DropButton = Button.builder(Component.nullToEmpty(dropsEnabled ? "Drop: ON" : "Drop: OFF"), btn -> {
                             dropsEnabled = !dropsEnabled;
                             btn.setMessage(Component.nullToEmpty("Drop: " + (dropsEnabled ? "ON" : "OFF")));
-                        }).pos(xPos, yPos - 25).size(110, 20).build();
-
-
+                        }).pos(xPos, yPos).size(110, 20).build();
         this.addRenderableWidget(DropButton);
+
+        Button sizeButton = Button.builder(Component.nullToEmpty("Check Size"), button -> {
+
+            ItemStack stack = this.book;
+
+            if (stack.isEmpty() || this.minecraft.player == null) {
+                return;
+            }
+
+            long totalBytes = 0;
+
+            try {
+                DataResult<Tag> result = ItemStack.CODEC.encodeStart(this.minecraft.player.registryAccess().createSerializationContext(NbtOps.INSTANCE), stack);
+
+                if (result instanceof DataResult.Success<Tag> success) {
+                    Tag nbt = success.value();
+
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    DataOutputStream dataOutput = new DataOutputStream(output);
+
+                    nbt.write(dataOutput);
+                    dataOutput.flush();
+
+                    byte[] data = output.toByteArray();
+
+                    totalBytes = data.length;
+                }
+            } catch (Exception ignored) {
+            }
+
+            ClientCompat.sendMessage(Component.literal("§e[ACB] §aSize: " + formatBytes(totalBytes)));
+
+        }).pos(xPos, yPos + 50).size(110, 20).build();
+        this.addRenderableWidget(sizeButton);
 
         // Chunkban book creation
 
-        Button sButton = Button.builder(Component.nullToEmpty("75KB"), _ -> { // Fills the book with the generated data
-                            ServerboundEditBookPacket MaxPacket; // Packet define
+        Button sButton = Button.builder(Component.nullToEmpty("75KB"), button -> { // Fills the book with the generated data
+                            ServerboundEditBookPacket MaxPacket;
 
+                            if (this.minecraft.player == null || this.minecraft.getConnection() == null) return;
+                            
                             if (signEnabled) {
-                                MaxPacket = new ServerboundEditBookPacket(Minecraft.getInstance().player.getInventory().getSelectedSlot(), generatedPages, Optional.of("Book #" + randomNum)); // Generate the packet
+                                MaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages, Optional.of("Book #" + randomNum)); // Generate the packet
                             } else {
-                                MaxPacket = new ServerboundEditBookPacket(Minecraft.getInstance().player.getInventory().getSelectedSlot(), generatedPages, Optional.empty()); // Generate the packet (no sign)
+                                MaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages, Optional.empty()); // Generate the packet (no sign)
                             }
 
-                            Minecraft.getInstance().getConnection().send(MaxPacket); // Sends the packet
-                            this.minecraft.setScreenAndShow(null); // closes the book
+                            this.minecraft.getConnection().send(MaxPacket); // Sends the packet
+                            ClientCompat.closeScreen(this.minecraft); // closes the book
 
                             if (dropsEnabled) { // Drops the book if drop enabled
-                                int slot = Minecraft.getInstance().player.getInventory().getSelectedSlot();
-                                int inventorySlot = slot + 36;
-                                Minecraft.getInstance().gameMode.handleContainerInput(Minecraft.getInstance().player.containerMenu.containerId, inventorySlot, 1, ContainerInput.THROW, Minecraft.getInstance().player);
+                                ClientCompat.dropSelectedItem();
                             }
 
                         }).pos(xPos, yPos - 100).size(70, 20).build();
@@ -120,22 +180,22 @@ public class BookEditScreenMixin extends Screen {
 
         Button PaperMaxButton2 = Button.builder(
                         Component.nullToEmpty("150KB"),
-                        _ -> {
+                        button -> {
                             ServerboundEditBookPacket PaperMaxPacket;
 
+                            if (this.minecraft.player == null || this.minecraft.getConnection() == null) return;
+
                             if (signEnabled) {
-                                PaperMaxPacket = new ServerboundEditBookPacket(this.minecraft.player.getInventory().getSelectedSlot(), generatedPages2, Optional.of("512 book #" + randomNum));
+                                PaperMaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages2, Optional.of("512 book #" + randomNum));
                             } else {
-                                PaperMaxPacket = new ServerboundEditBookPacket(this.minecraft.player.getInventory().getSelectedSlot(), generatedPages2, Optional.empty());
+                                PaperMaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages2, Optional.empty());
                             }
 
                             this.minecraft.getConnection().send(PaperMaxPacket);
-                            this.minecraft.setScreenAndShow(null);
+                            ClientCompat.closeScreen(this.minecraft);
 
                             if (dropsEnabled) {
-                                int slot = this.minecraft.player.getInventory().getSelectedSlot();
-                                int inventorySlot = slot + 36;
-                                this.minecraft.gameMode.handleContainerInput(this.minecraft.player.containerMenu.containerId, inventorySlot, 1, ContainerInput.THROW, this.minecraft.player);
+                                ClientCompat.dropSelectedItem();
                             }
 
                         }
@@ -181,22 +241,22 @@ public class BookEditScreenMixin extends Screen {
 
         Button PaperMaxButton = Button.builder(
                         Component.nullToEmpty("200KB"),
-                        _ -> {
+                        button -> {
                             ServerboundEditBookPacket PaperMaxPacket;
 
+                            if (this.minecraft.player == null || this.minecraft.getConnection() == null) return;
+
                             if (signEnabled) {
-                                PaperMaxPacket = new ServerboundEditBookPacket(this.minecraft.player.getInventory().getSelectedSlot(), generatedPages4, Optional.of("Max book #" + randomNum));
+                                PaperMaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages4, Optional.of("Max book #" + randomNum));
                             } else {
-                                PaperMaxPacket = new ServerboundEditBookPacket(this.minecraft.player.getInventory().getSelectedSlot(), generatedPages4, Optional.empty());
+                                PaperMaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages4, Optional.empty());
                             }
 
                             this.minecraft.getConnection().send(PaperMaxPacket);
-                            this.minecraft.setScreenAndShow(null);
+                            ClientCompat.closeScreen(this.minecraft);
 
                             if (dropsEnabled) {
-                                int slot = this.minecraft.player.getInventory().getSelectedSlot();
-                                int inventorySlot = slot + 36;
-                                this.minecraft.gameMode.handleContainerInput(this.minecraft.player.containerMenu.containerId, inventorySlot, 1, ContainerInput.THROW, this.minecraft.player);
+                                ClientCompat.dropSelectedItem();
                             }
 
                         }
@@ -207,5 +267,50 @@ public class BookEditScreenMixin extends Screen {
         this.addRenderableWidget(PaperMaxButton);
 
 
+        Button maxButton = Button.builder(
+                        Component.nullToEmpty("300KB"),
+                        button -> {
+                            ServerboundEditBookPacket MaxPacket;
+
+                            if (this.minecraft.player == null || this.minecraft.getConnection() == null) return;
+
+                            if (signEnabled) {
+                                MaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages3, Optional.of("Max Book #" + randomNum));
+                            } else {
+                                MaxPacket = new ServerboundEditBookPacket(ClientCompat.getSelectedSlot(this.minecraft.player), generatedPages3, Optional.empty());
+                            }
+
+                            this.minecraft.getConnection().send(MaxPacket);
+                            ClientCompat.closeScreen(this.minecraft);
+
+                            if (dropsEnabled) {
+                                ClientCompat.dropSelectedItem();
+                            }
+
+                        }
+                ).pos(xPos, yPos - 25)
+                .size(70, 20)
+                .build();
+
+        this.addRenderableWidget(maxButton);
+
+    }
+
+    @Unique
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+
+        double value = bytes;
+        String[] units = {"B", "KB", "MB", "GB", "TB", "PB"};
+        int unitIndex = 0;
+
+        while (value >= 1024 && unitIndex < units.length - 1) {
+            value /= 1024.0;
+            unitIndex++;
+        }
+
+        return String.format("%.2f %s", value, units[unitIndex]);
     }
 }

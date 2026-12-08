@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "anti.ban.mixin",
-  "compatibilityLevel": "JAVA_25",
+  "compatibilityLevel": "JAVA_${java_version}",
   "mixins": [
     "ByteBufCodecsMixin",
     "ClientboundLevelChunkPacketDataMixin",
@@ -19,6 +19,7 @@
   },
   "client": [
     "BookEditScreenMixin",
+    "BookViewScreenMixin",
     "HandledScreenMixin"
   ]
 }

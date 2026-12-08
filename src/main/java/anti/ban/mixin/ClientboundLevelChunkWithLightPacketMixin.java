@@ -1,6 +1,7 @@
 package anti.ban.mixin;
 
 import anti.ban.ChunkCodecs;
+import anti.ban.Saver;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -21,6 +22,9 @@ public class ClientboundLevelChunkWithLightPacketMixin {
 
     @Inject(method = "<clinit>", at = @At("RETURN"))
     private static void discardTrailing(CallbackInfo ci) {
+        if (!Saver.chunkban) {
+            return;
+        }
         STREAM_CODEC = ChunkCodecs.discardTrailing(STREAM_CODEC);
     }
 }

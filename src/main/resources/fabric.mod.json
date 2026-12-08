@@ -21,9 +21,9 @@
 		"anti-chunkban.mixins.json"
 	],
 	"depends": {
-		"fabricloader": ">=0.19.5",
-		"minecraft": "~26.3",
-		"java": ">=25",
+		"fabricloader": ">=${loader_version}",
+		"minecraft": "${minecraft_dep}",
+		"java": ">=${java_version}",
 		"fabric-api": "*"
 	}
 }
